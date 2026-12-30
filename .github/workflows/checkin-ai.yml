@@ -72,4 +72,4 @@ jobs:
             ARGS="--check-only"
           fi
           python scripts/workbuddy_checkin.py $ARGS > "$RUNNER_TEMP/result.json"
-          python scripts/summarize_result.py "$RUNNER_TEMP/result.json" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/summarize_result.py "$RUNNER_TEMP/result.json" | tee -a "$GITHUB_STEP_SUMMARY"
