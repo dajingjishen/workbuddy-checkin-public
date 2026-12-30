@@ -115,9 +115,10 @@ MAX_RETRY = 1
 VERSION = "2.2.0-ci"
 
 # 长效令牌刷新端点（插件网关；与桌面客户端刷新所用同一官方接口）
-PLUGIN_API = "https://copilot.tencent.com"
+# 允许通过 WB_PLUGIN_API / WB_PLUGIN_DOMAIN 覆盖，以适配不同客户端（如 WorkBuddy AI）的官方刷新网关
+PLUGIN_API = os.environ.get("WB_PLUGIN_API") or "https://copilot.tencent.com"
 REFRESH_PATH = "/v2/plugin/auth/token/refresh"
-PLUGIN_DOMAIN = "copilot.tencent.com"
+PLUGIN_DOMAIN = os.environ.get("WB_PLUGIN_DOMAIN") or "copilot.tencent.com"
 
 # 失败推送配置（含密钥，仅本地，不入库）
 NOTIFY_CONFIG = os.path.join(os.path.expanduser("~"),

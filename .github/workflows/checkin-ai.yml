@@ -1,0 +1,75 @@
+name: WorkBuddy AI 每日自动签到
+
+# WorkBuddy AI（www.workbuddy.ai）独立账号的每日签到。
+# 凭据：WB_AI_REFRESH_TOKEN（长效令牌）+ WB_AI_DOMAIN（www.workbuddy.ai）
+# 刷新网关为 https://www.workbuddy.ai/v2/plugin/auth/token/refresh，由 WB_PLUGIN_API 覆盖默认网关。
+
+on:
+  schedule:
+    # UTC 时间：北京时间 00:20 / 08:20 / 12:20 / 16:20 / 20:20（每约 4 小时轮询，避开主工作流）
+    - cron: '20 0,4,8,12,16 * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: '仅查询状态，不执行领取'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: workbuddy-checkin-ai
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checkin-ai:
+    name: 执行 WorkBuddy AI 每日签到
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      WB_REFRESH_TOKEN: ${{ secrets.WB_AI_REFRESH_TOKEN }}
+      WB_DOMAIN: ${{ secrets.WB_AI_DOMAIN }}
+      WB_PLUGIN_API: https://${{ secrets.WB_AI_DOMAIN }}
+      WB_PLUGIN_DOMAIN: ${{ secrets.WB_AI_DOMAIN }}
+      WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+      PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+      BARK_URL: ${{ secrets.BARK_URL }}
+      SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+      SUCCESS_NOTIFY: ${{ secrets.SUCCESS_NOTIFY }}
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 检查凭据是否已配置
+        run: |
+          if [ -n "$WB_REFRESH_TOKEN" ] && [ -n "$WB_DOMAIN" ]; then
+            echo "✓ 凭据已配置：WB_AI_REFRESH_TOKEN / WB_AI_DOMAIN（内容不外显）"
+          else
+            echo "::error::未配置 WorkBuddy AI 凭据。请在仓库 Settings → Secrets and variables → Actions 添加 WB_AI_REFRESH_TOKEN 与 WB_AI_DOMAIN。"
+            exit 1
+          fi
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 生成推送配置（可选）
+        run: python scripts/gen_notify_config.py "$HOME/.workbuddy/scripts/notify_config.json"
+
+      - name: 环境自检（只读）
+        run: python scripts/workbuddy_checkin.py --diagnose
+
+      - name: 执行 WorkBuddy AI 每日签到
+        id: checkin
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.check_only }}" = "true" ]; then
+            ARGS="--check-only"
+          fi
+          python scripts/workbuddy_checkin.py $ARGS > "$RUNNER_TEMP/result.json"
+          python scripts/summarize_result.py "$RUNNER_TEMP/result.json" >> "$GITHUB_STEP_SUMMARY"
