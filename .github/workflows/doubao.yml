@@ -1,0 +1,86 @@
+name: 豆包工作每日签到
+
+# 基于 L0NE-6/DoubaoWork-Daily（MIT）的豆包工作每日活动签到。
+# 凭据：DOUBAOWORK_COOKIE（仅存 GitHub Secrets，日志全程脱敏）。
+# 定时自动领取；手动触发默认 query（只读），可选择 claim 主动领取一次。
+
+on:
+  schedule:
+    # UTC 时间：北京时间 00:30 / 08:30 / 12:30 / 16:30 / 20:30
+    - cron: '30 0,4,8,12,16 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'query = 只读核验；claim = 执行领取'
+        required: true
+        default: query
+        type: choice
+        options:
+          - query
+          - claim
+
+concurrency:
+  group: doubaowork-checkin-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  doubao:
+    name: 执行豆包工作每日签到
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 恢复签到台账
+        uses: actions/cache/restore@v4
+        with:
+          path: doubaowork_state.json
+          key: doubaowork-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            doubaowork-state-
+
+      - name: 检查凭据是否已配置
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAOWORK_COOKIE }}
+        run: |
+          if [ -n "$DOUBAOWORK_COOKIE" ]; then
+            echo "✓ 凭据已配置：DOUBAOWORK_COOKIE（内容不外显）"
+          else
+            echo "::error::未配置 DOUBAOWORK_COOKIE，请在仓库 Settings → Secrets and variables → Actions 添加。"
+            exit 1
+          fi
+
+      - name: 只读核验（手动 query 或定时前置查询）
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'query' }}
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAOWORK_COOKIE }}
+          DOUBAOWORK_NO_NOTIFY: '1'
+        run: python scripts/doubaowork/doubaowork_daily.py --query
+
+      - name: 执行每日签到与领取
+        if: ${{ github.event_name == 'schedule' || inputs.mode == 'claim' }}
+        env:
+          DOUBAOWORK_COOKIE: ${{ secrets.DOUBAOWORK_COOKIE }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          BARK_URL: ${{ secrets.BARK_URL }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+        run: python scripts/doubaowork/doubaowork_daily.py
+
+      - name: 保存签到台账
+        if: always() && hashFiles('doubaowork_state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: doubaowork_state.json
+          key: doubaowork-state-${{ github.run_id }}-${{ github.run_attempt }}
