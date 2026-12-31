@@ -1,0 +1,71 @@
+name: 98堂（色花堂）每日签到
+
+on:
+  schedule:
+    # 北京时间 08:05 / 12:05 / 16:05 / 20:00 / 00:05（UTC 0/4/8/12/16 点）
+    - cron: '5 0,4,8,12,16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sehuatang-checkin-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Shanghai
+      SEHUATANG_USER: ${{ secrets.SEHUATANG_USER }}
+      SEHUATANG_PASS: ${{ secrets.SEHUATANG_PASS }}
+      SEHUATANG_TOTP_SECRET: ${{ secrets.SEHUATANG_TOTP_SECRET }}
+      SEHUATANG_QUESTION_ID: ${{ secrets.SEHUATANG_QUESTION_ID }}
+      SEHUATANG_ANSWER: ${{ secrets.SEHUATANG_ANSWER }}
+      SEHUATANG_BASE: https://sehuatang.org
+      SEHUATANG_STATE_FILE: ${{ github.workspace }}/sehuatang_state.json
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: python -m pip install --quiet requests numpy opencv-python-headless
+
+      - name: 恢复登录态缓存
+        uses: actions/cache@v4
+        with:
+          path: sehuatang_state.json
+          key: sht-state-${{ github.run_id }}
+          restore-keys: |
+            sht-state-
+
+      - name: 凭据检查
+        run: |
+          if [ -z "$SEHUATANG_USER" ] || [ -z "$SEHUATANG_PASS" ]; then
+            echo "::error::缺少 Secret：SEHUATANG_USER / SEHUATANG_PASS"
+            exit 1
+          fi
+          echo "凭据就绪（user=${SEHUATANG_USER:0:2}**，pass 长度 ${#SEHUATANG_PASS}）"
+
+      - name: 执行签到
+        run: |
+          python scripts/sehuatang_checkin.py --result "$RUNNER_TEMP/result.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/result.json"
+
+      - name: 保存登录态缓存
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: sehuatang_state.json
+          key: sht-state-${{ github.run_id }}
+          restore-keys: |
+            sht-state-
